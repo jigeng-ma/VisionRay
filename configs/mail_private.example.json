@@ -1,0 +1,6 @@
+{
+  "imap_host": "imap.163.com",
+  "imap_port": 993,
+  "account": "change_me@example.com",
+  "authorization_code": "change_me"
+}

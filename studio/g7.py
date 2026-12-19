@@ -76,8 +76,11 @@ class G7Page:
                 if e.is_displayed() and e.text.strip()]
 
     def _open_option(self, row_labels):
-        resource = 'tvContent' if 'Video Specs' in row_labels else 'tv_label'
-        row_id = 'settingItemVideoSpecs' if resource == 'tvContent' else 'video_duration'
+        video_labels = ('Video Specs', 'Video Resolution', 'Video Specification',
+                        'Video Format', '视频规格', '视频分辨率', '视频格式')
+        is_video = any(label in row_labels for label in video_labels)
+        resource = 'tvContent' if is_video else 'tv_label'
+        row_id = 'settingItemVideoSpecs' if is_video else 'video_duration'
         for attempt in range(3):
             if attempt == 2:
                 self.capture()
@@ -118,12 +121,14 @@ class G7Page:
 
     def set_video(self, width, height, fps, duration):
         self.capture()
-        resolution = self.choose_option(('Video Specs', 'Video Resolution', 'Video Specification', 'Video Format'),
-                                        rf'{width}\s*[x×*]\s*{height}.*?\b{fps}\s*fps')
+        resolution = self.choose_option(
+            ('Video Specs', 'Video Resolution', 'Video Specification', 'Video Format',
+             '视频规格', '视频分辨率', '视频格式'),
+            rf'{width}\s*[x×*]\s*{height}.*?\b{fps}\s*fps')
         if str(fps) not in resolution and fps != 30:
             raise AssertionError(f'视频规格未明确显示 {fps}fps：{resolution}。')
         duration_label = f'{duration // 60}Min' if duration >= 60 else f'{duration}s'
-        self.choose_option(('Video Duration', 'Recording Duration'),
+        self.choose_option(('Video Duration', 'Recording Duration', '视频时长', '录像时长'),
                            rf'(?<!\d){duration // 60}\s*[mM]in' if duration >= 60 else rf'(?<!\d){duration}\s*(?:s|sec|秒)')
         self.a.capture(f'g7-video-setting-{width}-{height}-{fps}-{duration}')
         return resolution, duration_label

@@ -81,6 +81,28 @@ def sdk_disconnection(log, pid, since):
                  if process == pid and float(stamp) >= since), None)
 
 
+def sdk_reconnection(log, pid, mac, since, *, allow_masked=True):
+    events = re.findall(
+        r'^\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+\w\s+'
+        r'(?:DPVRHelper:\s+connectionState = (\w+)\b|'
+        r'BluetoothGatt:\s+onClientConnectionState\(\) - status=0 clientIf=\d+ '
+        r'device=([0-9a-fx:]+))', log, re.I | re.M)
+    peer = None
+    connected = None
+    for stamp, process, state, address in events:
+        if process != pid or float(stamp) < since:
+            continue
+        if address:
+            peer = address.casefold()
+            connected = None
+        else:
+            connected = float(stamp) if state == 'CONNECTED' else None
+    masked = 'XX:XX:XX:XX:' + mac[-5:]
+    if connected and (peer == mac.casefold() or (allow_masked and peer == masked.casefold())):
+        return connected, 2, 0
+    return None
+
+
 def test_background_bluetooth_reconnect(android, adb, record_property):
     try:
         verify_background_bluetooth_reconnect(android, adb, record_property)
@@ -108,24 +130,30 @@ def verify_background_bluetooth_reconnect(android, adb, record_property):
         return focus if focus and home.package not in focus and 'null' not in focus else ''
 
     def wait_for_state(state, since, label, timeout):
+        g7 = android.context['config'].get('model') == 'G7'
+
         def observed():
             if not background():
                 raise AssertionError('等待蓝牙状态变化时 VisionRay 离开了后台。')
             if adb.shell(phone, 'pidof', home.package) != pid:
                 raise AssertionError('VisionRay 进程在后台测试期间重启。')
             log = adb.run('-s', phone, 'logcat', '-d', '-v', 'epoch', '-s',
-                          'BleGattCallback:D', 'DPVRHelper:D')
+                          'BleGattCallback:D', 'DPVRHelper:D', 'BluetoothGatt:D')
             if state == 0:
                 stamp = sdk_disconnection(log, pid, since)
                 return (stamp, 0, None) if stamp else None
             events = connection_events(log, pid, mac, since)
             if events and events[-1][1] == state and events[-1][2] == 0:
-                return events[-1]
+                return (*events[-1], 'VisionRay GATT')
+            if g7 and not events:
+                event = sdk_reconnection(log, pid, mac, since)
+                if event:
+                    return (*event, 'VisionRay SDK + Android GATT')
             return None
 
         event = android.wait(observed, label, timeout, handle_popups=False)
         android.log('background-bluetooth-state', dict(target=home.name, state=state,
-                                                        source='VisionRay SDK' if state == 0 else 'VisionRay GATT',
+                                                        source='VisionRay SDK' if state == 0 else event[3],
                                                         callback_status=event[2], callback_time=event[0]))
         return event
 
@@ -186,7 +214,6 @@ def bind_additional_glasses(android, bound_names):
     context = android.context
     package = context['config']['package']
     target = context['glasses_name']
-    g5_pattern = context['config']['name_pattern']
     inventory = [item for item in context.get('glasses_inventory', [])
                  if item['product'] in {'G5', 'G7', 'G系列', 'Nova'}
                  and item['glasses_name'].casefold() != target.casefold()]
@@ -194,7 +221,8 @@ def bind_additional_glasses(android, bound_names):
     existing = {name.casefold() for name in bound_names}
     pairing = PairingPage(android)
     options = pairing.options.copy()
-    models = dict.fromkeys((options['model_label'], 'Flow Echo Crystal', 'Flow Echo Pilot'), g5_pattern)
+    models = {options['model_label']: context['config']['name_pattern']}
+    models.update({f'Flow Echo {label}': r'DPVR\s+G5[-_]\S+' for label in ('Pilot', 'Crystal')})
     models.update({f'Flow Pro {label}': r'DPVR\s+G7[-_]\S+' for label in ('Pilot', 'Crystal')})
     models.update({f'DPVR {model}': rf'DPVR\s+{model}[-_]\S+' for model in ('G1', 'G3', 'G6')})
     nova_names = [re.escape(item['glasses_name']) for item in inventory if item['product'] == 'Nova']
@@ -356,10 +384,17 @@ def verify_reconnect_after_switch_and_restart(android, adb, record_property):
     target = cards.get(home.name)
     if target is None:
         raise TestBlocked(f'切回目标眼镜时未在设备列表看到 {home.name}。')
-    addresses = visible('tvSn', target)
-    mac = re.search(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', addresses[0].text, re.I) if len(addresses) == 1 else None
+    def card_mac(card):
+        addresses = visible('tvSn', card)
+        matches = re.findall(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', addresses[0].text, re.I) if len(addresses) == 1 else []
+        return matches[0].casefold() if len(matches) == 1 else None
+
+    mac = card_mac(target)
     if not mac:
         raise TestBlocked(f'无法读取 {home.name} 的唯一蓝牙地址。')
+    g7 = android.context['config'].get('model') == 'G7'
+    other_macs = [card_mac(card) for name, card in cards.items() if name != home.name] if g7 else []
+    allow_masked = all(address and address[-5:] != mac[-5:] for address in other_macs)
     switch_to(target, home.name)
     android.wait(connected_card, '重启前切换后的眼镜已连接', 45)
     android.capture('switched-target-before-restart')
@@ -375,10 +410,22 @@ def verify_reconnect_after_switch_and_restart(android, adb, record_property):
                                              'old_pid': old_pid, 'new_pid': new_pid})
 
     def reconnected():
-        log = adb.run('-s', phone, 'logcat', '-d', '-v', 'epoch', '-s', 'BleGattCallback:D')
-        events = connection_events(log, new_pid, mac.group(), started)
-        return events[-1] if connected_card() and events and events[-1][1:] == (2, 0) else None
+        tags = ['BleGattCallback:D']
+        if g7:
+            tags.extend(['DPVRHelper:D', 'BluetoothGatt:D'])
+        log = adb.run('-s', phone, 'logcat', '-d', '-v', 'epoch', '-s', *tags)
+        if not connected_card():
+            return None
+        events = connection_events(log, new_pid, mac, started)
+        if events:
+            return (*events[-1], 'VisionRay GATT') if events[-1][1:] == (2, 0) else None
+        if g7:
+            event = sdk_reconnection(log, new_pid, mac, started, allow_masked=allow_masked)
+            if event:
+                return (*event, 'VisionRay SDK + Android GATT')
+        return None
 
     event = android.wait(reconnected, f'APP 重启后自动回连 {home.name}', 75)
+    android.log('app-restart-bluetooth-state', {'target': home.name, 'source': event[3], 'callback_time': event[0]})
     android.capture('switched-target-reconnected-after-restart')
     record_property('studio_detail', f'从 {previous} 切到 {home.name}，APP 重启后约 {event[0] - started:.1f} 秒自动回连。')

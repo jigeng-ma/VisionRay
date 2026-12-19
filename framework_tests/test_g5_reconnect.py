@@ -2,8 +2,25 @@ from unittest.mock import Mock
 
 import pytest
 
-from cases.g5.test_reconnect import bind_additional_glasses, other_bound_name
+from cases.g5.test_reconnect import bind_additional_glasses, other_bound_name, sdk_reconnection
 from studio.errors import TestBlocked, WaitTimeout
+
+
+@pytest.mark.parametrize('address,allow_masked,pid,since,state,expected', [
+    ('XX:XX:XX:XX:CC:2A', True, '25791', 100, 'CONNECTED', (102.0, 2, 0)),
+    ('XX:XX:XX:XX:CC:2A', False, '25791', 100, 'CONNECTED', None),
+    ('E5:74:FC:34:CC:2A', False, '25791', 100, 'CONNECTED', (102.0, 2, 0)),
+    ('XX:XX:XX:XX:03:04', True, '25791', 100, 'CONNECTED', None),
+    ('XX:XX:XX:XX:CC:2A', True, '30550', 100, 'CONNECTED', None),
+    ('XX:XX:XX:XX:CC:2A', True, '25791', 102, 'CONNECTED', None),
+    ('XX:XX:XX:XX:CC:2A', True, '25791', 100, 'BLE_CONNECTED', None),
+])
+def test_sdk_reconnection_requires_target_peer_and_current_process(address, allow_masked, pid, since, state, expected):
+    log = (
+        f'101.000 25791 25803 D BluetoothGatt: onClientConnectionState() - status=0 clientIf=12 device={address}\n'
+        f'102.000 25791 25830 D DPVRHelper: connectionState = {state} failure = null\n'
+    )
+    assert sdk_reconnection(log, pid, 'E5:74:FC:34:CC:2A', since, allow_masked=allow_masked) == expected
 
 
 @pytest.fixture(autouse=True)

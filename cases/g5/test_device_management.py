@@ -6,7 +6,7 @@ import pytest
 
 from cases.g5.test_reconnect import bind_additional_glasses, other_bound_name
 from studio.ble_commands import BleMediaCommands
-from studio.errors import TestBlocked
+from studio.errors import TestBlocked, WaitTimeout
 from studio.gallery import GalleryPage
 from studio.home_device import HomeDevicePage
 from studio.pairing import PairingPage, discovery_panel
@@ -188,8 +188,23 @@ def test_g5_switch_bound_device(devices):
 
 def test_g5_unbind_one_of_multiple_devices(devices):
     def check(page):
-        before = set(page.start(multiple=True))
-        assert len(before) >= 2 and page.name in before, '解绑前必须在设备管理确认目标 G5 和其他设备。'
+        try:
+            before = set(page.start(multiple=True))
+        except (WaitTimeout, TestBlocked) as exc:
+            a = page.a
+            if a.context['config'].get('model') != 'G7' or not page.visible('home_connect_help_title'):
+                raise
+            a.capture('multi-unbind-reconnect-failed-before-restart')
+            failure = f'切回 {page.name} 后连接失败，APP 弹出 Connect Help。'
+            try:
+                a.restart()
+                page.connected()
+            except (AssertionError, RuntimeError) as recovery:
+                raise AssertionError(f'{failure} 重启 APP 后未恢复连接：{recovery}') from exc
+            a.capture('multi-unbind-reconnect-restored-after-restart')
+            raise AssertionError(f'{failure} 重启 APP 后恢复连接，本用例仍记为 Failed。') from exc
+        assert len(before) >= 2 and page.name in before, f'解绑前必须在设备管理确认目标 {page.name} 和其他设备。'
+        page.a.log('multi-unbind-before', {'bound_devices': sorted(before), 'unbind_target': page.name})
         page.a.capture('g5-before-unbinding-one')
         page.a.driver.press_keycode(4)
         page.select_home(page.name)
@@ -200,6 +215,7 @@ def test_g5_unbind_one_of_multiple_devices(devices):
         page.a.capture('g5-other-device-after-unbind')
         remaining = set(page.cards())
         assert remaining == expected, f'解绑后设备列表应为 {sorted(expected)}，实际 {sorted(remaining)}。'
+        page.a.log('multi-unbind-verified', {'removed': page.name, 'remaining': sorted(remaining)})
         page.a.capture('g5-device-list-after-unbind')
     run(devices, check)
 

@@ -2,7 +2,7 @@
 import time
 import math
 import re
-from .errors import TestBlocked
+from .errors import TestBlocked, WaitTimeout
 from .home_device import HomeDevicePage
 
 
@@ -76,7 +76,21 @@ class BleMediaCommands:
                         if e.is_displayed()]
                 if tabs:
                     tabs[-1].click()
-                    HomeDevicePage(a).text('BLE_COMMAND_TEST').click()
+                    try:
+                        HomeDevicePage(a).text('BLE_COMMAND_TEST', timeout=3).click()
+                    except WaitTimeout:
+                        # 不同手机高度不同，调试入口可能在「我的」页下半部分，先滚动再找。
+                        entry = self._ble_entry_with_scroll()
+                        if not entry:
+                            visible = [e.text.strip() for e in a.driver.find_elements(
+                                'xpath', f"//*[@package='{self.package}' and @text]")
+                                if e.is_displayed() and e.text.strip()]
+                            a.capture('ble-command-entry-missing')
+                            raise TestBlocked(
+                                '「我的」页未找到 BLE_COMMAND_TEST（已上下滚动查找）。'
+                                '请确认安装的是带调试入口的测试包、APP 为英文。'
+                                '当前可见：' + ' | '.join(visible[:20])) from None
+                        entry.click()
                     break
                 a.driver.back()
                 time.sleep(.5)
@@ -117,6 +131,38 @@ class BleMediaCommands:
         a.wait(lambda: all(self._find(resource) for resource, _ in required),
                self.BUTTONS[action][1] + '按钮可见' if action else '拍照、录像、录音按钮可见', 10)
         return self
+
+    def _ble_entry(self):
+        for label in ('BLE_COMMAND_TEST', 'BLE Command Test', 'BLE命令测试', 'BLE 命令测试'):
+            xpath = f"//*[@package='{self.package}' and @text={label!r}]"
+            found = [e for e in self.a.driver.find_elements('xpath', xpath) if e.is_displayed()]
+            if len(found) > 1:
+                raise AssertionError(f'BLE_COMMAND_TEST 入口匹配不唯一：{len(found)} 项。')
+            if found:
+                return found[0]
+        return None
+
+    def _swipe_my_page(self, direction):
+        size = self.a.driver.get_window_size()
+        x = int(size['width'] / 2)
+        start, end = ((.78, .30) if direction == 'down' else (.30, .78))
+        self.a.driver.swipe(x, int(size['height'] * start), x, int(size['height'] * end), 450)
+
+    def _ble_entry_with_scroll(self):
+        entry = self._ble_entry()
+        if entry:
+            return entry
+        for _ in range(4):
+            self._swipe_my_page('up')
+            entry = self._ble_entry()
+            if entry:
+                return entry
+        for _ in range(6):
+            self._swipe_my_page('down')
+            entry = self._ble_entry()
+            if entry:
+                return entry
+        return None
 
     def _click(self, action):
         self.open(action)

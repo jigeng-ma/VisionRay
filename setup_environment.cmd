@@ -54,6 +54,9 @@ function Report([string]$name, [bool]$ok, [string]$detail) {
 }
 function Invoke-Quiet([string]$exe, [string[]]$arguments) {
     try {
+        # Windows PowerShell treats redirected native stderr as an error record.
+        # Appium reports installation progress on stderr even when it succeeds.
+        $ErrorActionPreference = 'Continue'
         $output = & $exe @arguments 2>&1 | Out-String
         $code = $LASTEXITCODE
         if ($code -ne 0 -and $output.Trim()) {

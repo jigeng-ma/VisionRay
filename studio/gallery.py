@@ -58,7 +58,8 @@ class GalleryPage:
             self.d.swipe(size['width'] // 2, int(size['height'] * .30),
                          size['width'] // 2, int(size['height'] * .82), 300)
         title = self.one('gallery_title', 'Gallery 页面')
-        assert title.text == 'Gallery'
+        assert title.text in ('Gallery', '空间', '相册', '图库'), \
+            f'相册页标题不是 Gallery：{title.text!r}。'
         return self
 
     def open_home(self):
@@ -90,7 +91,7 @@ class GalleryPage:
         if len(status) > 1:
             raise AssertionError('待导入媒资通知匹配不唯一。')
         if status:
-            if 'connection failed' in status[0].text.lower():
+            if any(marker in status[0].text.lower() for marker in ('connection failed', '连接失败')):
                 raise AssertionError('APP 显示眼镜连接失败，媒资导入未完成；请检查蓝牙回连。')
             return status[0]
         cards = self.all('import_file')
@@ -131,9 +132,9 @@ class GalleryPage:
         elif surface == 'gallery':
             self.open()
             titles = [e.text.strip() for e in self.all('status_title_tv')]
-            if any('importing' in title.lower() for title in titles):
+            if any('importing' in title.lower() or '导入中' in title for title in titles):
                 self.a.assert_wait(
-                    lambda: any('importing' in e.text.lower() for e in self.all('status_title_tv')),
+                    lambda: any('importing' in e.text.lower() or '导入中' in e.text for e in self.all('status_title_tv')),
                     False, '前一批媒资导入进度仍未完成：' + ' | '.join(titles), 300)
                 self.open()
         else:
@@ -178,9 +179,9 @@ class GalleryPage:
         elif surface == 'gallery':
             self.open()
             titles = [e.text.strip() for e in self.all('status_title_tv')]
-            if any('importing' in title.lower() for title in titles):
+            if any('importing' in title.lower() or '导入中' in title for title in titles):
                 self.a.assert_wait(
-                    lambda: any('importing' in e.text.lower() for e in self.all('status_title_tv')),
+                    lambda: any('importing' in e.text.lower() or '导入中' in e.text for e in self.all('status_title_tv')),
                     False, '前一批媒资导入仍在进行：' + ' | '.join(titles), 300)
                 self.open()
         else:
@@ -316,7 +317,7 @@ class GalleryPage:
         started = time.monotonic()
         before = self.pending_count_on(surface)
         statuses = self.all('status_title_tv')
-        if statuses and any('importing' in e.text.lower() for e in statuses):
+        if statuses and any('importing' in e.text.lower() or '导入中' in e.text for e in statuses):
             # 前一轮导入尚在进行时，APP 只显示进度，不提供按钮；等待现有任务完成。
             self.a.log('import-already-running', {'surface': surface, 'count': before})
         else:
@@ -334,9 +335,9 @@ class GalleryPage:
             while self.all('status_title_tv') and time.monotonic() < deadline:
                 time.sleep(2)
             idle = [e for e in self.all('status_action_btn')
-                    if e.is_enabled() and e.text.strip() == 'Import']
+                    if e.is_enabled() and e.text.strip() in ('Import', '导入')]
             titles = [e.text.strip() for e in self.all('status_title_tv')]
-            if titles and idle and not any('importing' in title.lower() for title in titles):
+            if titles and idle and not any('importing' in title.lower() or '导入中' in title for title in titles):
                 self.a.capture('import-idle-retry')
                 self.a.log('import-retry', {'surface': surface, 'titles': titles})
                 idle[0].click()
@@ -348,13 +349,13 @@ class GalleryPage:
             def import_notice_remains():
                 nonlocal reconnect_attempted, reconnect_started
                 titles = [e.text.strip() for e in self.all('status_title_tv')]
-                if any('connection failed' in title.lower() for title in titles):
+                if any('connection failed' in title.lower() or '连接失败' in title for title in titles):
                     if reconnect_attempted:
                         if time.monotonic() - reconnect_started > 25:
                             raise AssertionError('点击 Retry 后 APP 仍提示眼镜连接失败：' + ' | '.join(titles))
                         return True
                     retry = [e for e in self.all('status_action_btn')
-                             if e.is_enabled() and e.text.strip().lower() == 'retry']
+                             if e.is_enabled() and e.text.strip().lower() in ('retry', '重试')]
                     if len(retry) != 1:
                         raise AssertionError('APP 提示眼镜连接失败，但未显示唯一 Retry 按钮：' + ' | '.join(titles))
                     self.a.capture('import-connection-failed-before-retry')

@@ -1,0 +1,20 @@
+# APP 启停压测设置（只改等号右边，不要加别的符号）
+
+# 跑多少轮
+rounds=3
+
+# 多台手机同时插着时填序列号；只插一台留空
+device=
+
+# 一般留空：以 APP 首页实际显示的眼镜为准
+# 需要限定某台眼镜时填名称或尾号，例如 glasses=DPVR G7_CC2A 或 glasses=CC2A
+glasses=
+
+# 启动 App 后等待首页出现「眼镜名 + 电量」的超时时间（秒）
+timeout_seconds=60
+
+# 轮询首页状态的间隔（秒）
+poll_seconds=0.5
+
+# 杀进程后、启动前的等待（秒）
+cooldown_seconds=1

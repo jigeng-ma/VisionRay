@@ -33,8 +33,31 @@ class SettingsPage:
         self.home.assert_page('DP AI Settings', 'Voice Type')
 
     def capture(self):
-        self.home.setting('Capture')
-        self.home.assert_page('Capture Settings', 'Photo Watermark')
+        for label in ('Capture', '拍摄设置', '拍摄'):
+            try:
+                self.home.setting(label)
+                break
+            except (AssertionError, TestBlocked, WaitTimeout):
+                continue
+        else:
+            raise TestBlocked('未找到拍摄设置入口（Capture / 拍摄设置）。')
+        for title in ('Capture Settings', '拍摄设置'):
+            try:
+                self.home.text(title, 5)
+                break
+            except WaitTimeout:
+                continue
+        else:
+            raise TestBlocked('未进入拍摄设置页（Capture Settings / 拍摄设置）。')
+        for marker in ('Photo Watermark', '照片水印'):
+            try:
+                self.home.text(marker, 5)
+                break
+            except WaitTimeout:
+                continue
+        else:
+            raise TestBlocked('拍摄设置页缺少照片水印项。')
+        self.a.capture('capture-settings')
 
     def system(self):
         self.home.setting('System Settings')
