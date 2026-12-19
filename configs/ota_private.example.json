@@ -1,0 +1,6 @@
+{
+  "base_url": "https://test.dpvr.com",
+  "email": "change_me@example.com",
+  "password": "change_me",
+  "ota_path": "/otas"
+}
