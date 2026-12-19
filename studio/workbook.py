@@ -18,6 +18,7 @@ LABELS = {'PASS': '通过', 'FAIL': '失败', 'ERROR': '执行异常', 'BLOCKED'
 EXCEL_LABELS = {'PASS': 'Passed', 'FAIL': 'Failed', 'ERROR': 'Block', 'BLOCKED': 'Block',
                 'NOT_APPLICABLE': 'N/A', 'NOT_IMPLEMENTED': '', 'SKIPPED': '',
                 'NOT_RUN': '', 'INTERRUPTED': ''}
+RESULT_LABELS = ('实际结果', '测试结果', '执行结果')
 
 
 def colnum(value):
@@ -35,7 +36,7 @@ def colnum(value):
 class Mapping:
     header_row: int = 0  # 0 自动识别每个 Sheet 的表头
     id_col: str = 'A'
-    result_col: str = 'M'
+    result_col: str = 'M'  # 兜底列：Sheet 表头没有“实际结果/测试结果/执行结果”时使用
 
     def validate(self):
         if self.header_row < 0:
@@ -79,6 +80,7 @@ def read_sheet(xml, shared, mapping):
     ignored = 0
     header = mapping.header_row or None
     automation_col = None
+    result_col = None
     idcol = mapping.id_col.upper()
     header_aliases = {'用例编号', '用例ID', '用例 ID', 'Case ID', 'case_id', '测试编号'}
     for match in ROW.finditer(xml):
@@ -99,6 +101,8 @@ def read_sheet(xml, shared, mapping):
         if number == header:
             automation_col = next((col for col, raw in cells.items()
                                    if value(raw, shared)[0] in ('自动化编号', '自动化 ID', '自动化ID')), None)
+            result_col = next((col for col, raw in cells.items()
+                               if value(raw, shared)[0] in RESULT_LABELS), None)
             continue
         if not header or number < header:
             continue
@@ -121,6 +125,7 @@ def read_sheet(xml, shared, mapping):
         rows.append({'id': cid, 'row': number, 'title': title,
                      'automation_id': str(automation_id or '').strip()})
     return {'cases': rows, 'warnings': warnings, 'header': header, 'ignored_id_only': ignored,
+            'result_col': result_col,
             'reason': '' if header else '未识别到用例表头（汇总页或空表）'}
 
 
@@ -141,21 +146,12 @@ def inspect(path, mapping):
             try:
                 xml = z.read(part).decode('utf-8')
                 module = read_sheet(xml, shared, mapping)
-                if module['cases'] and module['header']:
-                    header = next((row.group() for row in ROW.finditer(xml)
-                                   if int(row[1]) == module['header']), '')
-                    labels = {}
-                    for cell in CELL.finditer(header):
-                        address = re.search(r'\br="([A-Z]+)\d+"', cell.group())
-                        if address:
-                            labels[address[1]] = value(cell.group(), shared)[0]
-                    actual = next((col for col, label in labels.items()
-                                   if label in ('实际结果', '测试结果', '执行结果')), None)
-                    if actual and actual != mapping.result_col.upper():
-                        raise ValueError(f'结果列表头在 {actual} 列，当前配置为 {mapping.result_col.upper()} 列；'
-                                         f'请将结果列改为 {actual}，避免覆盖其他字段。')
             except ValueError as exc:
                 raise ValueError(f'Sheet「{name}」：{exc}') from exc
+            module['result_col'] = (module['result_col'] or mapping.result_col).upper()
+            if module['result_col'] == mapping.id_col.upper():
+                raise ValueError(f'Sheet「{name}」：结果列表头在 {module["result_col"]} 列，与编号列相同；'
+                                 '请检查表头行或编号列配置。')
             for case in module['cases']:
                 case['sheet'] = name
             module.update(hidden=state != 'visible', part=part)
@@ -181,12 +177,13 @@ def export(source, destination, mapping, records):
                 if info.filename in by_part:
                     name, module = by_part[info.filename]
                     target = {c['row']: c for c in module['cases']}
+                    result_col = module['result_col']
                     xml = data.decode('utf-8')
                     def replace_row(match):
                         number = int(match[1])
                         if number not in target:
                             return match.group()
-                        address = f'{mapping.result_col.upper()}{number}'
+                        address = f'{result_col}{number}'
                         case = target[number]
                         if name == 'G5_全量' and (name, case['id']) not in lookup:
                             return match.group()
@@ -208,7 +205,7 @@ def export(source, destination, mapping, records):
                         cell = f'<c r="{address}"{style} t="inlineStr"><is><t>{escape(text)}</t></is></c>' if text else f'<c r="{address}"{style}/>'
                         if old:
                             return body[:old.start()] + cell + body[old.end():]
-                        following = next((m for m in CELL.finditer(body) if colnum(re.search(r'\br="([A-Z]+)', m.group())[1]) > colnum(mapping.result_col)), None)
+                        following = next((m for m in CELL.finditer(body) if colnum(re.search(r'\br="([A-Z]+)', m.group())[1]) > colnum(result_col)), None)
                         at = following.start() if following else body.rfind('</row>')
                         return body[:at] + cell + body[at:]
                     data = ROW.sub(replace_row, xml).encode('utf-8')

@@ -121,7 +121,10 @@ def reused_entries(cases, manifest, product):
         return [], cases
     mapping, _ = read_registry(cases, relative)
     source = mapping['source_product']
-    data, directory = read_registry(cases, manifest['products'][source])
+    source_registry = manifest['products'][source]
+    if not isinstance(source_registry, str):
+        raise ValueError(f'{source} 的复用来源必须指定唯一注册表。')
+    data, directory = read_registry(cases, source_registry)
     by_id = collections.defaultdict(list)
     for entry in data:
         by_id[entry.get('automation_id')].append(entry)
@@ -148,7 +151,10 @@ def registry(root, product=None):
     else:
         paths = [(manifest['common'], None)] if manifest.get('common') else []
         if product in manifest.get('products', {}):
-            paths.append((manifest['products'][product], product))
+            product_paths = manifest['products'][product]
+            if isinstance(product_paths, str):
+                product_paths = [product_paths]
+            paths.extend((relative, product) for relative in product_paths)
         groups = []
         for relative, owner in paths:
             data, directory = read_registry(cases, relative)
@@ -198,27 +204,31 @@ def registry(root, product=None):
     return found
 
 
+FULL_SHEET = re.compile(r'^G\d{2}_')
+
+
 def runnable_modules(modules, entries):
-    """G5 全量表只执行已回填且可唯一定位到注册表的用例。"""
-    sheet = 'G5_全量'
-    if sheet not in modules or not any(name == sheet for name, _ in entries):
-        return modules
-    source = modules[sheet]
-    counts = collections.Counter(case['id'] for case in source['cases'])
-    cases, warnings = [], []
-    for case in source['cases']:
-        item = entries.get((sheet, case['id']))
-        if not item or not case['automation_id']:
+    """全量表模块 Sheet（G00_… 这种）只执行已回填且可唯一定位到注册表的用例。"""
+    result = dict(modules)
+    for sheet, source in modules.items():
+        if not FULL_SHEET.match(sheet) or not source.get('header'):
             continue
-        if counts[case['id']] != 1:
-            warnings.append(f'已登记用例编号重复：{case["id"]}（第 {case["row"]} 行）')
-        elif case['automation_id'] != item['automation_id']:
-            warnings.append(f'自动化编号与注册表不符：{case["id"]}（第 {case["row"]} 行）')
-        else:
-            cases.append(case)
-    return dict(modules, **{sheet: dict(source, cases=cases, warnings=warnings,
-                                      source_warnings=source['warnings'],
-                                      reason='' if cases else '暂无已回填且与注册表匹配的用例。')})
+        counts = collections.Counter(case['id'] for case in source['cases'])
+        cases, warnings = [], []
+        for case in source['cases']:
+            item = entries.get((sheet, case['id']))
+            if not item or not case['automation_id']:
+                continue
+            if counts[case['id']] != 1:
+                warnings.append(f'已登记用例编号重复：{case["id"]}（第 {case["row"]} 行）')
+            elif case['automation_id'] != item['automation_id']:
+                warnings.append(f'自动化编号与注册表不符：{case["id"]}（第 {case["row"]} 行）')
+            else:
+                cases.append(case)
+        result[sheet] = dict(source, cases=cases, warnings=warnings,
+                             source_warnings=source['warnings'],
+                             reason='' if cases else '暂无已回填且与注册表匹配的用例。')
+    return result
 
 
 class RunLock:
@@ -282,11 +292,17 @@ def execute_many(root, source, mapping, selected, contexts, stop, emit, timeout=
     batch_folder.mkdir(parents=True)
     modules = inspect(source, mapping)
     runs = sheet_runs(selected, contexts, sheet_targets)
-    total = sum(len(modules[sheet]['cases']) for _, sheets in runs for sheet in sheets)
-    if 'G5_全量' in selected:
-        total = sum(len(runnable_modules(modules, registry(root, ctx['config']['product']))[sheet]['cases'])
-                    if sheet == 'G5_全量' else len(modules[sheet]['cases'])
-                    for ctx, sheets in runs for sheet in sheets)
+    entries_by_run = []
+    total = 0
+    for context, sheets in runs:
+        try:
+            entries = registry(root, context['config']['product'])
+        except Exception as exc:
+            entries_by_run.append(exc)
+            continue
+        entries_by_run.append(entries)
+        runnable = runnable_modules(modules, entries)
+        total += sum(len(runnable[sheet]['cases']) for sheet in sheets)
     results = []
     case_results = []
     summary = collections.defaultdict(collections.Counter)
@@ -309,7 +325,9 @@ def execute_many(root, source, mapping, selected, contexts, stop, emit, timeout=
                 else:
                     emit(kind, value)
             try:
-                entries = registry(root, context['config']['product'])
+                entries = entries_by_run[index - 1]
+                if isinstance(entries, Exception):
+                    raise entries
                 runnable = runnable_modules(modules, entries)
                 applicable = any((item := entries.get((sheet, case['id']))) and case_applies(item, context['config'])
                                  for sheet in run_sheets for case in runnable[sheet]['cases'])

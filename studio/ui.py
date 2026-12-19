@@ -201,7 +201,7 @@ class App(tk.Tk):
         self.advanced = ttk.Frame(files)
         self.advanced.grid(row=1, column=0, columnspan=4, sticky='w')
         ttk.Label(self.advanced, text='Excel 列映射：').grid(row=0, column=0, sticky='w', pady=(8, 0))
-        for idx, (label, var, width) in enumerate([('表头行（0 自动）', self.header, 5), ('编号列', self.id_col, 5), ('结果列', self.result_col, 5)]):
+        for idx, (label, var, width) in enumerate([('表头行（0 自动）', self.header, 5), ('编号列', self.id_col, 5), ('结果列(兜底)', self.result_col, 8)]):
             column = idx * 2 + 1
             ttk.Label(self.advanced, text=label).grid(row=0, column=column, sticky='e', pady=(8, 0))
             e = ttk.Entry(self.advanced, textvariable=var, width=width)
@@ -597,6 +597,8 @@ class App(tk.Tk):
         self.model_box['values'] = choices
         self.model.set(choices[0])
         self.detect_model()
+        if event is not None and self.path.get() and Path(self.path.get()).is_file():
+            self.load_file()  # 全量表模块按产品注册表筛选，换产品后要重算
 
     def render_targets(self):
         self.queue_view.delete(*self.queue_view.get_children())

@@ -1,0 +1,100 @@
+[
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_011",
+    "automation_id": "VisionRay_0238",
+    "node": "cases/g5_full/test_pairing_full.py::test_pairing_full[detection-order]",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  },
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_018",
+    "automation_id": "VisionRay_0239",
+    "node": "cases/g5_full/test_pairing_full.py::test_pairing_full[all-checks-pass]",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  },
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_028",
+    "automation_id": "VisionRay_0240",
+    "node": "cases/g5_full/test_pairing_full.py::test_pairing_full[next-starts-scan]",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  },
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_031",
+    "automation_id": "VisionRay_0241",
+    "node": "cases/g5_full/test_pairing_full.py::test_pairing_full[scan-results-duration]",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  },
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_050",
+    "automation_id": "VisionRay_0242",
+    "node": "cases/g5_full/test_pairing_full.py::test_pairing_full[bind-first-card]",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  },
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_058",
+    "automation_id": "VisionRay_0243",
+    "node": "cases/g5_full/test_pairing.py::test_pair_flow_echo_pilot",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  },
+  {
+    "sheet": "G01_配对",
+    "id": "PAIR_059",
+    "automation_id": "VisionRay_0244",
+    "node": "cases/g5_full/test_pairing.py::test_pair_flow_echo_crystal",
+    "models": [
+      "G5"
+    ],
+    "requires": [
+      "pairing"
+    ],
+    "glasses_adb_required": false,
+    "timeout_seconds": 300
+  }
+]

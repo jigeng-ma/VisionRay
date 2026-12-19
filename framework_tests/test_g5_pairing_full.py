@@ -5,8 +5,8 @@ from xml.etree import ElementTree
 
 import pytest
 
-from cases.g5 import test_pairing as smoke
-from cases.g5.test_pairing_full import PERMISSIONS, PairingChecks
+from cases.g5_full import test_pairing as full
+from cases.g5_full.test_pairing_full import PERMISSIONS, PairingChecks
 from studio.config import resolve
 from studio.errors import TestBlocked, WaitTimeout
 from studio.runner import registry, runnable_modules
@@ -173,43 +173,57 @@ def test_first_card_checks_selection_and_loading(first, loading):
     assert page.a.popups.pairing_active is False
 
 
-def test_full_sheet_reuses_both_smoke_nodes_and_their_model_labels(monkeypatch):
+def test_full_sheet_owns_copied_pairing_nodes_and_model_labels(monkeypatch):
     entries = registry(ROOT, 'G5')
-    assert {key[1] for key in entries if key[0] == 'G5_全量'} == {
+    assert {key[1] for key in entries if key[0] == 'G01_配对'} == {
         'PAIR_011', 'PAIR_018', 'PAIR_028', 'PAIR_031', 'PAIR_050', 'PAIR_058', 'PAIR_059',
     }
-    for full_id, smoke_id, label in [('PAIR_058', 'PAIR_001', 'Flow Echo Pilot'),
-                                     ('PAIR_059', 'PAIR_002', 'Flow Echo Crystal')]:
-        item = entries[('G5_全量', full_id)]
-        existing = entries[('G5', smoke_id)]
-        assert item['node'] == existing['node']
-        assert item['automation_id'] == existing['automation_id']
+    for full_id, label in [('PAIR_058', 'Flow Echo Pilot'),
+                           ('PAIR_059', 'Flow Echo Crystal')]:
+        item = entries[('G01_配对', full_id)]
+        assert item['node'].startswith('cases/g5_full/')
+        assert item['automation_id'] not in {entries[('G5', 'PAIR_001')]['automation_id'],
+                                             entries[('G5', 'PAIR_002')]['automation_id']}
         page = Mock(options={'model_label': 'unchanged', 'skip_tutorial': True})
         page.run.side_effect = lambda: (
             page.options['model_label'] == label and page.options['skip_tutorial'] is False
         ) or pytest.fail('冒烟脚本没有选择对应的 Flow Echo 型号')
-        monkeypatch.setattr(smoke, 'PairingPage', lambda _: page)
-        getattr(smoke, item['node'].split('::')[1])(SimpleNamespace(), Mock())
+        monkeypatch.setattr(full, 'PairingPage', lambda _: page)
+        getattr(full, item['node'].split('::')[1])(SimpleNamespace(), Mock())
         page.run.assert_called_once_with()
         assert page.options == {'model_label': 'unchanged', 'skip_tutorial': True}
 
 
 def test_full_sheet_only_schedules_registered_unambiguous_rows():
-    sheet = 'G5_全量'
+    sheet = 'G01_配对'
+    empty = 'G02_使用引导'
     entries = registry(ROOT, 'G5')
-    good = {'sheet': sheet, 'id': 'PAIR_058', 'row': 2, 'automation_id': 'VisionRay_0197'}
+    good = {'sheet': sheet, 'id': 'PAIR_058', 'row': 2, 'automation_id': 'VisionRay_0243'}
     blank = {'sheet': sheet, 'id': 'PAIR_059', 'row': 3, 'automation_id': ''}
     unrelated = {'sheet': sheet, 'id': 'BG-019', 'row': 4, 'automation_id': ''}
-    legacy = {'cases': [], 'warnings': ['existing warning'], 'reason': ''}
+    legacy = {'header': 1, 'cases': [], 'warnings': ['existing warning'], 'reason': ''}
     source_warnings = ['原表存在缺失和重复编号']
-    source = {sheet: {'cases': [good, blank, unrelated, dict(unrelated, row=5)],
-                      'warnings': source_warnings, 'reason': ''}, 'G5': legacy}
+    source = {sheet: {'header': 1,
+                      'cases': [good, blank, unrelated, dict(unrelated, row=5)],
+                      'warnings': source_warnings, 'reason': ''},
+              empty: {'header': 1,
+                      'cases': [{'sheet': empty, 'id': 'UG_001', 'row': 2,
+                                 'automation_id': 'VisionRay_0018'}],
+                      'warnings': [], 'reason': ''},
+              'G5': legacy}
     filtered = runnable_modules(source, entries)
     assert filtered['G5'] is legacy
     assert filtered[sheet]['cases'] == [good]
     assert filtered[sheet]['warnings'] == []
     assert filtered[sheet]['source_warnings'] == source_warnings
+    assert filtered[empty]['cases'] == []
+    assert filtered[empty]['reason'] == '暂无已回填且与注册表匹配的用例。'
     source[sheet]['cases'].append(dict(good, row=6, automation_id=''))
     rejected = runnable_modules(source, entries)
     assert rejected[sheet]['cases'] == []
     assert '已登记用例编号重复' in rejected[sheet]['warnings'][0]
+    mismatched = runnable_modules({sheet: {'header': 1, 'cases': [
+        {'sheet': sheet, 'id': 'PAIR_011', 'row': 2, 'automation_id': 'VisionRay_9999'}],
+        'warnings': [], 'reason': ''}}, entries)
+    assert mismatched[sheet]['cases'] == []
+    assert '自动化编号与注册表不符' in mismatched[sheet]['warnings'][0]

@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -92,11 +93,54 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             export(self.file, self.root/'bad.xlsx', Mapping(result_col='A'), [])
 
-    def test_result_column_header_mismatch_is_rejected_before_export(self):
-        fixture(self.file, {'模块': [{'A': '用例编号', 'F': '用例标题', 'L': '眼镜固件版本', 'M': '实际结果'},
-                                    {'A': '001', 'F': '测试'}]})
-        with self.assertRaisesRegex(ValueError, '结果列表头在 M 列，当前配置为 L 列'):
-            inspect(self.file, Mapping(result_col='L'))
+    def test_result_column_is_detected_per_sheet(self):
+        fixture(self.file, {
+            '模块': [{'A': '用例编号', 'F': '用例标题', 'M': '实际结果'}, {'A': '001', 'F': '测试'}],
+            '会议纪要': [{'A': '用例编号', 'F': '用例标题', 'L': '实际结果', 'M': '备注'},
+                         {'A': '002', 'F': '会议'}],
+            '别名': [{'A': '用例编号', 'F': '用例标题', 'K': '测试结果'}, {'A': '004', 'F': '别'}],
+            '无结果表头': [{'A': '用例编号', 'F': '用例标题'}, {'A': '003', 'F': '兜底'}],
+        })
+        data = inspect(self.file, Mapping(result_col='L'))
+        self.assertEqual(data['模块']['result_col'], 'M')
+        self.assertEqual(data['会议纪要']['result_col'], 'L')
+        self.assertEqual(data['别名']['result_col'], 'K')
+        self.assertEqual(data['无结果表头']['result_col'], 'L')
+
+    def test_result_column_same_as_id_column_is_rejected(self):
+        fixture(self.file, {
+            '模块': [{'A': '实际结果', 'F': '用例标题'}, {'A': '001', 'F': '测试'}],
+        })
+        with self.assertRaisesRegex(ValueError, '与编号列相同'):
+            inspect(self.file, Mapping(header_row=1))
+
+    def test_export_uses_each_sheet_result_column(self):
+        fixture(self.file, {
+            '模块': [{'A': '用例编号', 'F': '用例标题', 'M': '实际结果'},
+                     {'A': '001', 'F': '测试', 'M': '旧值'}],
+            '会议纪要': [{'A': '用例编号', 'F': '用例标题', 'L': '实际结果', 'M': '备注'},
+                         {'A': '002', 'F': '会议', 'L': '旧值', 'M': '保留备注'}],
+            '无结果表头': [{'A': '用例编号', 'F': '用例标题'}, {'A': '003', 'F': '兜底'}],
+        })
+        target = self.root / 'result.xlsx'
+        export(self.file, target, Mapping(), [
+            {'sheet': '模块', 'id': '001', 'status': 'PASS'},
+            {'sheet': '会议纪要', 'id': '002', 'status': 'FAIL'},
+            {'sheet': '无结果表头', 'id': '003', 'status': 'PASS'},
+        ])
+
+        def cell(xml, address):
+            match = re.search(r'<c r="' + address + r'"[^>]*?(?:/>|>.*?</c>)', xml, re.S)
+            return match.group() if match else ''
+
+        with ZipFile(target) as z:
+            first = z.read('xl/worksheets/sheet1.xml').decode()
+            second = z.read('xl/worksheets/sheet2.xml').decode()
+            third = z.read('xl/worksheets/sheet3.xml').decode()
+        self.assertIn('Passed', cell(first, 'M2'))
+        self.assertIn('Failed', cell(second, 'L2'))
+        self.assertIn('保留备注', cell(second, 'M2'))
+        self.assertIn('Passed', cell(third, 'M2'))
 
     def test_merge_isolated_overrides(self):
         base = {'capabilities': {'photo': True, 'video': False}, 'values': [1]}

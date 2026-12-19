@@ -303,10 +303,12 @@ class RoutingTests(unittest.TestCase):
     @patch('studio.runner.Adb')
     def test_model_filter_and_bluetooth_only(self, adb):
         from studio.runner import execute
-        fixture(self.file,{'G01_配对':self.rows})
+        fixture(self.file, {'G01_配对': [
+            {'A': '用例编号', 'B': '自动化编号', 'F': '用例标题', 'M': '实际结果'},
+            {'A': '001', 'B': 'VisionRay_0001', 'F': '测试', 'M': 'Passed'}]})
         (self.root/'cases').mkdir()
         (self.root/'cases/test_stub.py').write_text('def test_case(): pass')
-        entry={'sheet':'G01_配对','id':'001','node':'cases/test_stub.py::test_case','models':['G3'],'glasses_adb_required':False}
+        entry={'sheet':'G01_配对','id':'001','automation_id':'VisionRay_0001','node':'cases/test_stub.py::test_case','models':['G3'],'glasses_adb_required':False}
         (self.root/'cases/registry.json').write_text(json.dumps([entry]))
         adb.return_value.preflight.return_value={}
         adb.return_value.shell.return_value='versionName=1.2.42-debug'

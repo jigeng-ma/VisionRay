@@ -17,3 +17,10 @@ outputs/
 runs/
 work/
 *.spec
+
+# 压测运行产物
+压测/**/runs/
+压测/**/gui-*.png
+
+# 用例表整理、回填前的本地备份，不入库
+Android*/backup/
