@@ -24,6 +24,3 @@ work/
 
 # 用例表整理、回填前的本地备份，不入库
 Android*/backup/
-
-# 真实账号密码只留在本机，不入库（复制 configs/*_private.example.json 自行填写）
-configs/*_private.json
